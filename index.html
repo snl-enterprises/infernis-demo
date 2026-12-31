@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Infernis: play</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0d0b10; overflow: hidden; }
+      body { font: 13px/1.4 system-ui, sans-serif; color: #ffe3c4; }
+      canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+      /* The side panel: charred wood with a bronze rim; what can be pressed is parchment, as
+         the cards are. It ends above the hands when they reach under it, and scrolls. */
+      #panel { position: fixed; left: 16px; top: 16px; max-height: calc(100% - 32px - var(--hands-under-panel, 0px)); box-sizing: border-box;
+        width: 288px; overflow: auto; padding: 14px 14px 12px; border: 1px solid #9a6a3a; border-radius: 10px;
+        background: radial-gradient(120% 60% at 50% 110%, #5a1e0c99, transparent 70%), linear-gradient(#1d1315f2, #120c0ef2);
+        box-shadow: inset 0 0 0 3px #140c0e, inset 0 0 0 4px #6b4526, 0 10px 30px #000a; scrollbar-color: #9a6a3a transparent; scrollbar-width: thin; }
+      #panel[hidden] { display: none; }
+      #panel p { margin: 0; }
+      .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      #panel h1 { margin: 0; font: 700 14px/1 Georgia, "Times New Roman", serif; letter-spacing: 0.32em; text-transform: uppercase; color: #d9a45c; }
+      #witch { display: flex; gap: 12px; align-items: center; padding-bottom: 10px; border-bottom: 1px solid #9a6a3a66; }
+      #witch img { flex: none; width: 66px; height: 104px; object-fit: cover; object-position: 50% 20%; border-radius: 6px; border: 2px solid var(--player); }
+      #witch div { min-width: 0; }
+      /* Her colour, lightened enough to be read on the dark, blue and red included. */
+      #witch h2 { margin: 0 0 4px; font: 700 25px/1.1 Georgia, "Times New Roman", serif; color: color-mix(in srgb, var(--player, #ffe3c4) 62%, white); }
+      #turn { color: #e8cfae; font-size: 13px; }
+      .counters { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; color: #c9b199; font-size: 12px; }
+      .counters p:empty, #solo:empty { display: none; }
+      #seed::first-letter { text-transform: uppercase; }
+      #panel #net { margin-top: 8px; color: #c9b199; font-size: 12px; }
+      #net:empty { display: none; }
+      /* The code and link of an online game, and who is in. */
+      .lobby { display: grid; gap: 8px; margin-bottom: 12px; }
+      #menu .lobby p.code { margin: 0; font: 700 26px/1.2 Georgia, "Times New Roman", serif; letter-spacing: 0.12em; user-select: all; }
+      .lobby input { min-width: 0; padding: 8px 10px; border: 1px solid #9a6a3a; border-radius: 6px; color: #2b1a10; background: #ead9b8;
+        font: 14px/1.2 system-ui, sans-serif; text-align: center; }
+      .lobby input:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      .lobby .copy { display: flex; justify-content: center; gap: 8px; }
+      .lobby ul { margin: 0; padding: 0; list-style: none; }
+      .lobby li[data-state="free"] { color: #c9b199; font-style: italic; }
+      #seed { display: block; }
+      #solo { flex-basis: 100%; display: grid; gap: 2px; color: #ffe3c4; }
+      /* What the player should know now: a torn note of parchment. */
+      #notice, #solo-hint, #save-notice, #tab-notice, #actions p, #choices p { padding: 7px 9px; border-left: 3px solid #a8321a;
+        border-radius: 3px; background: #ead9b8; color: #2b1a10; font: 13px/1.35 Georgia, "Times New Roman", serif; }
+      #panel :is(#notice, #solo-hint, #save-notice, #tab-notice) { margin-top: 8px; }
+      #panel :is(#notice, #solo-hint, #save-notice, #tab-notice):empty { display: none; }
+      #panel .section { margin-top: 12px; }
+      #panel .section > h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; font: 700 12px/1 Georgia, "Times New Roman", serif;
+        letter-spacing: 0.18em; text-transform: uppercase; color: #d9a45c; }
+      #panel .section > h2::after { content: ""; flex: 1; border-bottom: 1px solid #9a6a3a66; }
+      #actions-section:not(:has(#actions > *)), #choices-section:not(:has(#choices > *)) { display: none; }
+      #panel .actions p { flex-basis: 100%; }
+      #panel .actions button { flex: 1 1 auto; background: #ead9b8; color: #2b1a10; border: 1px solid #6b4526;
+        font: 700 13px/1.15 Georgia, "Times New Roman", serif; padding: 9px 10px; box-shadow: 0 2px 0 #6b4526; }
+      #panel .actions button:hover { background: #fff0cf; }
+      #panel .actions button:active { translate: 0 1px; box-shadow: 0 1px 0 #6b4526; }
+      #panel button:focus-visible { outline: 2px solid #ffc27a; outline-offset: 3px; }
+      #portrait { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding-top: 10px; border-top: 1px solid #9a6a3a66; }
+      #portrait[hidden] { display: none; }
+      #portrait img { flex: none; width: 74px; height: 118px; object-fit: cover; object-position: 50% 20%; border-radius: 6px;
+        border: 2px solid var(--player); box-sizing: border-box; }
+      #portrait figcaption { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 700 17px/1.2 Georgia, "Times New Roman", serif; color: #ffe3c4; }
+      #portrait figcaption::before { content: "Selected peasant"; display: block; margin-bottom: 4px; font: 700 11px/1 Georgia, "Times New Roman", serif;
+        letter-spacing: 0.18em; text-transform: uppercase; color: #d9a45c; }
+      #portrait .rename { margin-left: 8px; padding: 4px 7px; font-size: 11px; vertical-align: 1px; }
+      #portrait input { box-sizing: border-box; width: 100%; padding: 6px 8px; font: inherit; color: #2b1a10; background: #ead9b8;
+        border: 1px solid #6b4526; border-radius: 6px; }
+      button { font: 600 13px/1 system-ui, sans-serif; color: #ffe3c4; background: #2a1a1a;
+        border: 1px solid #b4532a; border-radius: 6px; padding: 9px 11px; cursor: pointer; }
+      button:hover { background: #46200f; }
+      #menu-button { padding: 7px 14px; border-color: #9a6a3a; font: 700 13px/1 Georgia, "Times New Roman", serif; }
+      button:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+      #pawn-hud { position: fixed; left: 0; top: 0; width: auto; max-width: 180px; margin: 0; padding: 5px 7px;
+        display: flex; align-items: center; gap: 6px; border-radius: 999px; background: #1a1216a8; pointer-events: none; z-index: 2; }
+      #pawn-hud[hidden] { display: none; }
+      /* Over the barred space, and no click stops at it. */
+      #barred-tip { position: fixed; translate: -50% calc(-100% - 22px); max-width: 260px; padding: 7px 10px; border: 1px solid #dfe8f2;
+        border-radius: 6px; background: #1a1216f2; color: #f4f7fb; font-size: 13px; text-align: center; pointer-events: none; }
+      #pawn-hud-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #ffe3c466; }
+      #pawn-hud .actions { margin: 0; }
+      #pawn-hud button { pointer-events: auto; padding: 5px 8px; font-size: 12px; }
+      /* The hands rest half hidden under the foot of the window, centred on it. Its cards are sized by
+         `cardLayout`, which the gaps and the room for a name here go by. */
+      #cards { position: fixed; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; align-items: flex-end;
+        gap: 14px; pointer-events: none; z-index: 1; --z: 0.4; --read: 2.5; }
+      #cards:has(.card:is(:hover, :focus-visible)) { z-index: 3; }
+      /* A card has two sides, and turning it over turns the button. */
+      button.card { flex: 0 1 190px; min-width: 0; height: 330px; padding: 0; position: relative; pointer-events: auto;
+        border: 0; border-radius: 10px; background: none; color: #2b1a10; --rise: 0px; --turn: 0deg; transform-style: preserve-3d;
+        transform: perspective(900px) translateY(var(--rise)) rotateY(var(--turn)); transform-origin: 50% 100%;
+        transition: transform 160ms ease-out; }
+      button.card.down { --turn: 180deg; }
+      .card .front, .card .back { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; border-radius: 10px;
+        backface-visibility: hidden; box-shadow: 0 0 0 2px #2b1a10, 0 6px 22px #000a; transition: box-shadow 160ms; }
+      .card .front { display: flex; flex-direction: column; padding: 14px 13px 12px; text-align: left;
+        background: #ead9b8 url("./assets/front-F_uZbId6.webp") center / 100% 100%; }
+      .card .back { transform: rotateY(180deg); object-fit: fill; background: #2f3334; }
+      button.card:focus-visible { outline: none; }
+      button.card:focus-visible :is(.front, .back) { box-shadow: 0 0 0 4px #ffc27a, 0 6px 22px #000a; }
+      /* Too narrow for all the names side by side. */
+      #cards[data-rows] { display: grid; grid-template-columns: repeat(var(--per-row), max-content); justify-content: center;
+        justify-items: center; row-gap: 0; }
+      #cards .hand { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+      /* As high as half a card, and what hangs under it is cut off; over it, nothing is. */
+      #cards .row { display: flex; align-items: flex-start; gap: 4px; height: calc(165px * var(--z)); clip-path: inset(-100vh -100vw 0); }
+      #cards button.card { flex: none; width: 190px; zoom: var(--z); }
+      #cards button.card[aria-pressed="true"] { --rise: -50px; }
+      /* Up, whole and at reading size, its foot where the row ends. */
+      #cards button.card:is(:hover, :focus-visible) { z-index: 1;
+        transform: perspective(900px) translate(var(--shift, 0px), -165px) scale(var(--read)) rotateY(var(--turn)); }
+      button.card[aria-disabled="true"] { cursor: default; }
+      button.card[aria-disabled="true"] .front > * { opacity: 0.55; }
+      button.card[aria-disabled="true"]:is(:hover, :focus-visible) .front > * { opacity: 1; }
+      button.card[aria-pressed="true"] .front { box-shadow: 0 0 0 3px #c84dff, 0 0 26px #c84dff; }
+      .card strong { flex: none; margin: 0 0 7px; font: 700 14px/1.1 Georgia, "Times New Roman", serif; text-align: center;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .front img { flex: 1 1 0; min-height: 0; width: 100%; object-fit: cover; object-position: 50% 20%; border-radius: 4px; }
+      .front span { flex: none; margin: 8px 0 0; font: 11.5px/1.3 Georgia, "Times New Roman", serif; }
+      #discard { width: max-content; max-width: calc(100% - 32px); max-height: calc(100% - 32px); box-sizing: border-box; padding: 20px 24px;
+        overflow: auto; border: 1px solid #b4532a; border-radius: 10px; color: inherit; background: #1a1216f2; text-align: center; }
+      #discard::backdrop { background: #0009; }
+      #discard h2 { margin: 0 0 6px; font: 700 21px/1.1 Georgia, "Times New Roman", serif; }
+      #discard p { margin: 0 0 16px; }
+      #discard .row { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; margin-bottom: 18px; }
+      /* A card keeps its shape: on a small window all of it shrinks, lettering included, by `--fit`. */
+      #discard .card { flex: none; width: 190px; zoom: var(--fit, 1); transition-duration: 420ms; }
+      #discard .actions { justify-content: center; }
+      button:disabled { opacity: 0.5; cursor: default; }
+      /* An illustration of the side panel, over everything, at the size it was drawn. A click closes it. */
+      #witch-art, #portrait img { cursor: zoom-in; }
+      #witch-art:focus-visible, #portrait img:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      #zoom { padding: 0; border: 0; outline: none; background: none; cursor: zoom-out; }
+      #zoom::backdrop { background: #000c; }
+      #zoom img { display: block; box-sizing: border-box; height: min(616px, 90vh, 90vw * 1.75); border: 5px solid #8a5a30; border-radius: 14px; padding: 3px;
+        outline: 1px solid #8a5a30; outline-offset: -9px;
+        background: #140c0e; box-shadow: 0 0 0 2px #140c0e, 0 10px 40px #000; }
+      /* The title screen, as on the box: the name across the island, under its near corner, and the
+         menu under it. The file is a whole sheet, so only the lettering on it is let through. */
+      #logo { display: none; }
+      body[data-cover="title"] { --logo: min(92vw, 900px, 120vh); --middle: 66%; }
+      body[data-cover="title"] #logo { display: block; position: fixed; left: 50%; bottom: calc(100% - var(--middle)); translate: -50% 0;
+        width: var(--logo); pointer-events: none;
+        filter: drop-shadow(0 0 1px #ffd9a8) drop-shadow(0 0 6px #ff9a3c) drop-shadow(0 0 28px #ff6a1ecc); }
+      #logo span { display: block; aspect-ratio: 441 / 51; overflow: hidden; }
+      #version { display: none; }
+      body[data-cover="title"] #version { display: block; position: fixed; right: 12px; bottom: 8px; margin: 0; font-size: 12px; color: #c9b199;
+        text-shadow: 0 1px 3px #000, 0 0 6px #000; pointer-events: none; }
+      /* The sheet's ink is near black; on the title screen it is white. */
+      #logo img { display: block; width: 134.98%; margin: -13.83% 0 0 -13.61%; filter: brightness(0) invert(1); }
+      body[data-cover] #menu::backdrop { background: transparent; }
+      body[data-cover="title"] #menu { position: fixed; top: calc(var(--middle) + 8px); bottom: auto; margin: 0 auto; width: 420px;
+        max-height: calc(100% - var(--middle) - 10px); padding: 4px; border: 0; background: none; }
+      body[data-cover="title"] #menu > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      body[data-cover="title"] #menu > p { padding: 8px 10px; border-radius: 6px; background: #1a1216e8; }
+      /* In two columns, so that all fit under the name; an odd one out, the first, takes a row. */
+      body[data-cover="title"] #menu .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+      body[data-cover="title"] #menu .choices button:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+      body[data-cover="title"] #menu .choices button { padding: 8px; background: #ead9b8f2; color: #2b1a10; border-color: #6b4526;
+        font: 700 14px/1.15 Georgia, "Times New Roman", serif; box-shadow: 0 2px 0 #6b4526, 0 6px 18px #000a; }
+      body[data-cover="title"] #menu .choices button:hover { background: #fff0cf; }
+      @media (max-height: 520px) { body[data-cover="title"] { --middle: 44%; } }
+      .witches .play-as { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+      .witches .play-as button { border: 2px solid #ffffff1f; }
+      .witches .play-as button[aria-pressed="true"] { border-color: #d9a45c; background: #46200f; }
+      #menu .witches .team-rules { grid-column: 1 / -1; margin: 0 0 8px; font-size: 12px; }
+      #menu .witches .team-rules[hidden] { display: none; }
+      /* Choosing witches, the players two by two, so that all of it is on a common screen. */
+      @media (min-width: 760px) {
+        #menu:has(.witches fieldset + fieldset) { width: 760px; }
+        #menu:has(.witches fieldset + fieldset) .witches { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; }
+      }
+      /* The settings, in the look of the side panel. Under them, the hands stay clear. */
+      #settings-button { position: fixed; right: 16px; top: 16px; display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+        border-color: #9a6a3a; border-radius: 50%; background: #1d1315f2; box-shadow: 0 4px 14px #000a; }
+      #settings-button[hidden] { display: none; }
+      #settings { position: fixed; inset: 62px 16px auto auto; width: 270px; max-height: calc(100% - 78px - var(--hands-height, 0px));
+        box-sizing: border-box; margin: 0; overflow: hidden; padding: 14px; border: 1px solid #9a6a3a; border-radius: 10px; color: #ffe3c4;
+        background: linear-gradient(#1d1315f7, #120c0ef7); box-shadow: inset 0 0 0 3px #140c0e, inset 0 0 0 4px #6b4526, 0 10px 30px #000a;
+      }
+      /* The sliders scroll, and the reset stays under them, over none. */
+      #settings:popover-open { display: flex; flex-direction: column; }
+      body[data-cover] #settings { max-height: calc(100% - 78px); }
+      #scrolled { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-color: #9a6a3a transparent; scrollbar-width: thin; }
+      #settings h2, #settings h3 { margin: 0 0 4px; font: 700 12px/1 Georgia, "Times New Roman", serif; letter-spacing: 0.18em; text-transform: uppercase; color: #d9a45c; }
+      #settings h3 { margin: 10px 0 2px; }
+      #quality { width: 100%; margin-top: 2px; padding: 5px 6px; font: 13px/1.2 system-ui, sans-serif; color: #2b1a10; background: #ead9b8;
+        border: 1px solid #6b4526; border-radius: 6px; }
+      #quality:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      #settings .hint { margin: 5px 0 0; font-size: 11px; color: #c9b199; }
+      #settings .hint[hidden] { display: none; }
+      #switches { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin-top: 6px; font-size: 12px; }
+      #switches label { display: flex; align-items: center; gap: 6px; text-align: left; }
+      #switches input { flex: none; margin: 0; accent-color: #d9a45c; }
+      #switches input:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      #levels label { display: grid; grid-template-columns: 6.4rem 1fr 2.2rem; gap: 8px; align-items: center; margin-top: 7px; font-size: 12px; }
+      #levels output { text-align: right; font-variant-numeric: tabular-nums; }
+      #levels input { width: 100%; min-width: 0; margin: 0; accent-color: #d9a45c; }
+      #levels input:focus-visible { outline: 2px solid #ffc27a; outline-offset: 2px; }
+      #reset-lights { flex: none; margin-top: 12px; background: #ead9b8; color: #2b1a10; border-color: #6b4526;
+        font: 700 13px/1 Georgia, "Times New Roman", serif; }
+      #reset-lights:hover { background: #fff0cf; }
+      /* Covers the whole screen: nothing of the table shows while the caster looks. */
+      #peek[open] { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; width: 100%; height: 100%;
+        max-width: none; max-height: none; box-sizing: border-box; margin: 0; padding: 16px; border: 0; overflow: auto; color: inherit; background: #140c0e; text-align: center; }
+      #peek h2 { margin: 0; font: 700 24px/1.1 Georgia, "Times New Roman", serif; color: #ffb878; }
+      #peek p { margin: 0; }
+      .peek-sight { min-height: min(260px, 45vh); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+      .peek-pictures { display: flex; align-items: center; gap: 24px; }
+      .peek-tile { width: min(200px, 32vh); height: min(200px, 32vh); }
+      .peek-board { width: min(120px, 20vh); height: min(120px, 20vh); }
+      .peek-hold { padding: 14px 28px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+      /* With several players each hand is named, the witch to move marked. */
+      #cards h3 { display: none; }
+      #cards:not([data-hands="1"]) .hand { min-width: 156px; }
+      #cards:not([data-hands="1"]) h3 { display: block; align-self: stretch; margin: 0; padding: 3px 4px; border: 2px solid var(--player);
+        border-radius: 6px; background: #1a1216e8; font: 600 12px/1.3 system-ui, sans-serif; text-align: center; white-space: nowrap;
+        overflow: hidden; text-overflow: ellipsis; }
+      #cards:not([data-hands="1"]) .to-move h3 { background: var(--player); color: #140c0c; }
+      /* A card another witch has played, over the board for a moment. It takes no pointer. */
+      #announce { position: fixed; left: 0; right: 0; top: 12%; display: flex; justify-content: center; gap: 16px; pointer-events: none; z-index: 4; }
+      #announce figure { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 0; animation: announce 3600ms ease-out both; }
+      #announce img { width: min(180px, 26vh, 40vw); border-radius: 10px; box-shadow: 0 0 0 2px #2b1a10, 0 0 24px 6px #c84dff, 0 0 70px 20px #ff6a1e99; }
+      #announce figcaption { padding: 7px 14px; border: 1px solid #c84dff; border-radius: 6px; background: #1a1216f2; color: #ffe3c4;
+        font: 700 18px/1.2 Georgia, "Times New Roman", serif; text-align: center; }
+      @keyframes announce { 0% { opacity: 0; transform: scale(0.4) rotate(-8deg); } 12% { opacity: 1; transform: scale(1.08); }
+        18%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-30px); } }
+      @media (prefers-reduced-motion: reduce) { #announce figure { animation: none; } }
+      #menu { width: 340px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); box-sizing: border-box; padding: 20px 24px;
+        overflow: auto; border: 1px solid #b4532a; border-radius: 10px; color: inherit; background: #1a1216f2; text-align: center; }
+      #menu::backdrop { background: #0007; }
+      #menu > h2 { margin: 0 0 10px; font: 700 21px/1.1 Georgia, "Times New Roman", serif; color: #ffb878; }
+      #menu > p { margin: 0 0 12px; }
+      #menu .choices { display: flex; flex-direction: column; gap: 8px; }
+      #menu:has(.witches) { width: 420px; }
+      .witches fieldset { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 0 0 8px; padding: 0; border: 0; }
+      .witches legend { padding: 0 0 4px; font-weight: 600; color: #ffb878; }
+      .witches button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px; border: 2px solid #ffffff1f; }
+      .witches img { height: min(72px, 8.5vh); max-width: 100%; aspect-ratio: 7 / 12; object-fit: cover; border-radius: 4px; }
+      .witches span { font-weight: 400; font-size: 11px; }
+      .witches span::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--player); }
+      .witches button[aria-pressed="true"] { border-color: var(--player); background: #46200f; }
+      .witches button[aria-pressed="false"] img { opacity: 0.45; }
+      .dealt .card { animation: deal 320ms ease-out backwards; }
+      .dealt .card:nth-child(2) { animation-delay: 60ms; }
+      .dealt .card:nth-child(3) { animation-delay: 120ms; }
+      .dealt .card:nth-child(n + 4) { animation-delay: 180ms; }
+      @keyframes deal { from { transform: perspective(900px) translateY(165px); } }
+      @media (prefers-reduced-motion: reduce) { button.card { transition: none; } .dealt .card { animation: none; } }
+      #gpu-notice { position: fixed; top: 12px; left: 50%; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 10px;
+        width: max-content; max-width: min(560px, calc(100% - 32px)); box-sizing: border-box; padding: 8px 10px; border-left: 3px solid #a8321a;
+        border-radius: 3px; background: #ead9b8; color: #2b1a10; font: 13px/1.35 Georgia, "Times New Roman", serif; text-align: left; }
+      #gpu-notice[hidden] { display: none; }
+      #gpu-notice p { margin: 0; }
+      #gpu-notice button { flex: none; }
+      #error { position: fixed; inset: 0; display: grid; place-items: center; padding: 2rem;
+        color: #f0b48a; font-size: 1.1rem; text-align: center; background: #0d0b10; }
+      #error[hidden] { display: none; }
+    </style>
+    <script type="module" crossorigin src="./assets/play-DTzVn6h3.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/BloomNode-C9H6F8W6.js">
+  </head>
+  <body>
+    <canvas id="view" aria-label="Infernis board, 8 by 8"></canvas>
+    <div id="logo"><span><img src="./assets/logo-6kHMHkoI.svg" alt="Infernis" /></span></div>
+    <p id="version"></p>
+    <section id="panel" aria-label="The game" hidden>
+      <div class="panel-head">
+        <h1>Infernis</h1>
+        <button id="menu-button" type="button">Menu</button>
+      </div>
+      <header id="witch">
+        <img id="witch-art" alt="Enlarge the witch" tabindex="0" role="button" />
+        <div>
+          <h2 id="witch-name"></h2>
+          <p id="turn"></p>
+        </div>
+      </header>
+      <p id="net" role="status"></p>
+      <div class="counters">
+        <p id="seed"></p>
+        <div id="solo"></div>
+      </div>
+      <p id="save-notice" role="alert"></p>
+      <p id="tab-notice" role="alert"></p>
+      <p id="notice" role="alert"></p>
+      <p id="solo-hint" role="status"></p>
+      <div class="section" id="actions-section">
+        <h2>Actions</h2>
+        <div id="actions" class="actions"></div>
+      </div>
+      <div class="section" id="choices-section">
+        <h2>On that space</h2>
+        <div id="choices" class="actions"></div>
+      </div>
+      <figure id="portrait" hidden></figure>
+    </section>
+    <button id="settings-button" type="button" popovertarget="settings" aria-label="Settings" title="Settings" hidden>
+      <svg viewBox="-12 -12 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+        <circle r="3.2" /><circle r="7" />
+        <path d="M0 -7V-10.5M0 7V10.5M-7 0H-10.5M7 0H10.5M-5 -5L-7.4 -7.4M5 5L7.4 7.4M-5 5L-7.4 7.4M5 -5L7.4 -7.4" stroke-width="3" />
+      </svg>
+    </button>
+    <div id="settings" popover role="dialog" aria-labelledby="settings-title">
+      <h2 id="settings-title">Settings</h2>
+      <div id="scrolled">
+        <h3>Quality</h3>
+        <select id="quality" aria-label="Quality">
+          <option value="auto">Auto</option>
+          <option value="high">High</option>
+          <option value="medium">Medium</option>
+          <option value="low">Low</option>
+        </select>
+        <p class="hint" id="no-gpu" hidden>Without a graphics card the board stays plain, whatever is chosen, and effects
+          switched on earlier stay off.</p>
+        <p class="hint" id="quality-reload" hidden>Reload the page for all of it.</p>
+        <p class="hint" id="by-hand" hidden>Effects switched by hand stay as set, whatever the quality. Reset gives them back to it.</p>
+        <h3>Effects</h3>
+        <div id="switches"></div>
+        <h3>Light</h3>
+        <div id="levels"></div>
+      </div>
+      <button id="reset-lights" type="button">Reset</button>
+    </div>
+    <section id="cards" aria-label="Spells of the players"></section>
+    <div id="announce" role="status"></div>
+    <dialog id="discard" aria-label="Spells to discard"></dialog>
+    <dialog id="menu"></dialog>
+    <div id="gpu-notice" role="alert" hidden>
+      <p>This browser is drawing without the graphics card, so the board is shown plain and still. For the whole of
+        it in Chrome on Linux, turn on Vulkan in <code>chrome://flags</code> and restart the browser.</p>
+      <button type="button">Dismiss</button>
+    </div>
+    <dialog id="peek"></dialog>
+    <dialog id="zoom" aria-label="Illustration"></dialog>
+    <div id="barred-tip" role="tooltip" hidden></div>
+    <div id="pawn-hud" hidden>
+      <span id="pawn-hud-dot" aria-hidden="true"></span>
+      <div id="pawn-actions" class="actions"></div>
+    </div>
+    <p id="error" role="alert" hidden></p>
+  </body>
+</html>
